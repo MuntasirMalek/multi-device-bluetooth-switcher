@@ -33,7 +33,9 @@ Modern Android (14/15+) blocks regular apps from directly connecting or disconne
 
 **Shizuku** solves this cleanly with **no root** and works silently in the background even when your screen is off.
 
-1. Install **[MacroDroid](https://play.google.com/store/apps/details?id=com.arlosoft.macrodroid)** and **[Shizuku](https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api)** from the Google Play Store.
+1. Install both free apps on your Android phone:
+   - **MacroDroid:** [Google Play Store](https://play.google.com/store/apps/details?id=com.arlosoft.macrodroid)
+   - **Shizuku:** [Google Play Store](https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api) *(or [Official GitHub Releases](https://github.com/RikkaApps/Shizuku/releases))*
 2. Enable **Developer Options** on your phone:
    - Go to **Settings → About device → Version** and tap **Build number / Version number** **7 times**.
 3. Open **Settings → Additional settings (or System) → Developer options**:

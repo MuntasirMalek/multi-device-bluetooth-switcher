@@ -171,7 +171,11 @@ This will:
 
 ### 5. Set Up Android (MacroDroid + Shizuku)
 
-Follow the complete visual walkthrough (with screenshots for every step, including Android 14/15 Shizuku setup and 2-second notification debounce) in **[`android/MACRODROID_SETUP.md`](android/MACRODROID_SETUP.md)**.
+Install these two free apps on your Android phone:
+- **MacroDroid:** [Google Play Store](https://play.google.com/store/apps/details?id=com.arlosoft.macrodroid)
+- **Shizuku:** [Google Play Store](https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api) | [Official GitHub Releases](https://github.com/RikkaApps/Shizuku/releases)
+
+Then follow the complete visual walkthrough (with screenshots for every step, including Android 14/15 Shizuku setup and 2-second notification debounce) in **[`android/MACRODROID_SETUP.md`](android/MACRODROID_SETUP.md)**.
 
 <p align="center">
   <img src="docs/images/10-macro-switch-to-phone.jpg" width="220" alt="Switch to Phone macro" />
