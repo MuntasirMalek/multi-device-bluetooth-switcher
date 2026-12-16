@@ -8,7 +8,7 @@
 
 set -u
 
-export PATH="/opt/homebrew/bin:/usr/local/bin:/opt/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
+export PATH="${HOME}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
 
 LOG_FILE="${HOME}/Library/Logs/tws-switcher-sleep.log"
 mkdir -p "$(dirname "$LOG_FILE")" 2>/dev/null || LOG_FILE="/tmp/tws-switcher-sleep.log"
@@ -66,7 +66,7 @@ find_blueutil() {
     return 0
   fi
   command -v blueutil 2>/dev/null && return 0
-  for candidate in /opt/homebrew/bin/blueutil /usr/local/bin/blueutil /opt/local/bin/blueutil; do
+  for candidate in "${HOME}/.local/bin/blueutil" /opt/homebrew/bin/blueutil /usr/local/bin/blueutil /opt/local/bin/blueutil; do
     if [ -x "$candidate" ]; then
       printf '%s\n' "$candidate"
       return 0

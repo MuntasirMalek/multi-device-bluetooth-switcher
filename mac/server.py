@@ -111,6 +111,7 @@ def find_blueutil(explicit_path: str = "") -> Optional[str]:
         return found
 
     for candidate in (
+        str(Path.home() / ".local" / "bin" / "blueutil"),
         "/opt/homebrew/bin/blueutil",
         "/usr/local/bin/blueutil",
         "/opt/local/bin/blueutil",

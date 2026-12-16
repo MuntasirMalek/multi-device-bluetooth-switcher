@@ -7,7 +7,7 @@
 
 set -euo pipefail
 
-export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin:/opt/local/bin:/opt/local/sbin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
+export PATH="${HOME}/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin:/opt/local/bin:/opt/local/sbin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
 
 REPO_DIR="$(cd -P "$(dirname "$0")" && pwd)"
 CONFIG_FILE="${REPO_DIR}/config.env"
@@ -21,7 +21,7 @@ USER_UID="$(id -u)"
 
 find_blueutil() {
   command -v blueutil 2>/dev/null && return 0
-  for candidate in /opt/homebrew/bin/blueutil /usr/local/bin/blueutil /opt/local/bin/blueutil; do
+  for candidate in "${HOME}/.local/bin/blueutil" /opt/homebrew/bin/blueutil /usr/local/bin/blueutil /opt/local/bin/blueutil; do
     if [ -x "$candidate" ]; then
       printf '%s\n' "$candidate"
       return 0
@@ -33,6 +33,7 @@ find_blueutil() {
 find_sleepwatcher() {
   command -v sleepwatcher 2>/dev/null && return 0
   for candidate in \
+    "${HOME}/.local/bin/sleepwatcher" \
     /opt/homebrew/sbin/sleepwatcher \
     /opt/homebrew/opt/sleepwatcher/sbin/sleepwatcher \
     /usr/local/sbin/sleepwatcher \
@@ -138,6 +139,7 @@ sed \
   -e "s|__INSTALL_DIR__|${REPO_DIR}|g" \
   -e "s|__CONFIG_PATH__|${CONFIG_FILE}|g" \
   -e "s|__LOG_DIR__|${LOG_DIR}|g" \
+  -e "s|__HOME__|${HOME}|g" \
   "$PLIST_TEMPLATE" > "$PLIST_DEST"
 
 plutil -lint "$PLIST_DEST" >/dev/null
@@ -169,6 +171,7 @@ if [ -n "$SLEEPWATCHER_BIN" ]; then
       -e "s|__SLEEPWATCHER_PATH__|${SLEEPWATCHER_BIN}|g" \
       -e "s|__SLEEP_HOOK_PATH__|${SLEEP_DEST}|g" \
       -e "s|__LOG_DIR__|${LOG_DIR}|g" \
+      -e "s|__HOME__|${HOME}|g" \
       "$SLEEPWATCHER_PLIST_TEMPLATE" > "$SLEEPWATCHER_PLIST_DEST"
 
     plutil -lint "$SLEEPWATCHER_PLIST_DEST" >/dev/null

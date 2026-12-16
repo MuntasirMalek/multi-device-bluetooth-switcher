@@ -102,23 +102,20 @@ sudo port install blueutil sleepwatcher
 
 Only requires Apple's Command Line Tools (`xcode-select --install`):
 
-1. **Build and install `blueutil`** (installs to `/usr/local/bin/blueutil`):
+1. **Build and install `blueutil`** (installs to `~/.local/bin/blueutil`, no `sudo` required):
    ```bash
-   git clone https://github.com/toy/blueutil.git
-   cd blueutil
-   make
-   sudo make install
+   mkdir -p ~/.local/bin
+   git clone --depth 1 https://github.com/toy/blueutil.git /tmp/blueutil-src
+   make -C /tmp/blueutil-src
+   cp /tmp/blueutil-src/blueutil ~/.local/bin/blueutil
    ```
 
-2. **Build and install `sleepwatcher`** (installs to `/usr/local/sbin/sleepwatcher`):
+2. **Build and install `sleepwatcher`** (installs to `~/.local/bin/sleepwatcher`, no `sudo` required):
    ```bash
-   curl -LO https://www.bernhard-baehr.de/sleepwatcher_2.2.1.tgz
-   tar -xzf sleepwatcher_2.2.1.tgz
-   cd sleepwatcher_2.2.1/sources
+   curl -fsSL -o /tmp/sleepwatcher.tgz https://www.bernhard-baehr.de/sleepwatcher_2.2.1.tgz
+   tar -xzf /tmp/sleepwatcher.tgz -C /tmp
    # Compile natively for your Mac's architecture (avoids the legacy 32-bit i386 flag in the original Makefile)
-   clang -O2 -o sleepwatcher sleepwatcher.c -framework IOKit -framework CoreFoundation
-   sudo mkdir -p /usr/local/sbin
-   sudo cp sleepwatcher /usr/local/sbin/sleepwatcher
+   clang -O2 -o ~/.local/bin/sleepwatcher /tmp/sleepwatcher_2.2.1/sources/sleepwatcher.c -framework IOKit -framework CoreFoundation
    ```
 
 > **Alternative to `sleepwatcher`:** If you already use [Hammerspoon](https://www.hammerspoon.org/), you can skip installing `sleepwatcher` completely and trigger `~/.sleep` via `hs.caffeinate.watcher.systemWillSleep` in `~/.hammerspoon/init.lua`:
@@ -163,7 +160,7 @@ chmod +x install.sh
 ```
 
 This will:
-1. Auto-detect `blueutil` and `sleepwatcher` across Homebrew (`/opt/homebrew`, `/usr/local`), MacPorts (`/opt/local`), and manual source installs (`/usr/local`).
+1. Auto-detect `blueutil` and `sleepwatcher` across `~/.local/bin`, Homebrew (`/opt/homebrew`, `/usr/local`), MacPorts (`/opt/local`), and manual `/usr/local` installs.
 2. Generate and load `~/Library/LaunchAgents/com.tws.switcher.plist` via `launchd` (starts automatically on login).
 3. Symlink `~/.sleep` to `mac/sleep_hook.sh` (safely backing up any existing `~/.sleep`).
 4. Start `sleepwatcher` automatically (via `brew services` if installed with Homebrew, or via a dedicated `~/Library/LaunchAgents/com.tws.sleepwatcher.plist` LaunchAgent for MacPorts / source installs).
