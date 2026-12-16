@@ -61,10 +61,11 @@ multi-device-bluetooth-switcher/
 ├── install.sh                          # macOS installer (launchd + ~/.sleep + sleepwatcher)
 ├── uninstall.sh                        # Clean uninstaller
 ├── mac/
-│   ├── server.py                       # Zero-dependency Python 3 HTTP server
-│   ├── sleep_hook.sh                   # SleepWatcher ~/.sleep hook
-│   ├── switch_to_mac.sh                # One-click / shortcut script to switch to Mac
-│   └── com.tws.switcher.plist.template # macOS launchd LaunchAgent template
+│   ├── server.py                            # Zero-dependency Python 3 HTTP server
+│   ├── sleep_hook.sh                        # SleepWatcher ~/.sleep hook
+│   ├── switch_to_mac.sh                     # One-click / shortcut script to switch to Mac
+│   ├── com.tws.switcher.plist.template      # launchd LaunchAgent template (HTTP server)
+│   └── com.tws.sleepwatcher.plist.template  # launchd LaunchAgent template (non-Homebrew sleepwatcher)
 ├── android/
 │   └── MACRODROID_SETUP.md             # Step-by-step Android MacroDroid setup
 └── tests/
@@ -73,15 +74,63 @@ multi-device-bluetooth-switcher/
 
 ---
 
-## Quick Start (macOS)
+## Quick Start (macOS — Apple Silicon & Intel)
 
-### 1. Install Prerequisites
+Works on both **Apple Silicon (`arm64`)** and **Intel (`x86_64`)** Macs—**with or without Homebrew**.
+
+### 1. Install Prerequisites (`blueutil` & `sleepwatcher`)
+
+Choose **any one** of the 3 options below depending on your Mac:
+
+#### Option A: Using Homebrew *(Apple Silicon & supported Intel Macs)*
 
 ```bash
 brew install blueutil sleepwatcher
 ```
 
-*(Ensure your TWS earphones are paired with both your MacBook and your Android phone first.)*
+#### Option B: Using MacPorts *(Great for Intel Macs, older macOS versions, or Macs without Homebrew)*
+
+If you cannot install Homebrew (or prefer [MacPorts](https://www.macports.org/install.php)), both packages are officially available as universal binaries:
+
+```bash
+sudo port install blueutil sleepwatcher
+```
+
+*(MacPorts installs binaries to `/opt/local/bin/blueutil` and `/opt/local/sbin/sleepwatcher` — our server, sleep hook, and `./install.sh` auto-detect these paths automatically.)*
+
+#### Option C: Build from Source *(Zero Package Manager — works on ANY Intel or Apple Silicon Mac)*
+
+Only requires Apple's Command Line Tools (`xcode-select --install`):
+
+1. **Build and install `blueutil`** (installs to `/usr/local/bin/blueutil`):
+   ```bash
+   git clone https://github.com/toy/blueutil.git
+   cd blueutil
+   make
+   sudo make install
+   ```
+
+2. **Build and install `sleepwatcher`** (installs to `/usr/local/sbin/sleepwatcher`):
+   ```bash
+   curl -LO https://www.bernhard-baehr.de/sleepwatcher_2.2.1.tgz
+   tar -xzf sleepwatcher_2.2.1.tgz
+   cd sleepwatcher_2.2.1/sources
+   # Compile natively for your Mac's architecture (avoids the legacy 32-bit i386 flag in the original Makefile)
+   clang -O2 -o sleepwatcher sleepwatcher.c -framework IOKit -framework CoreFoundation
+   sudo mkdir -p /usr/local/sbin
+   sudo cp sleepwatcher /usr/local/sbin/sleepwatcher
+   ```
+
+> **Alternative to `sleepwatcher`:** If you already use [Hammerspoon](https://www.hammerspoon.org/), you can skip installing `sleepwatcher` completely and trigger `~/.sleep` via `hs.caffeinate.watcher.systemWillSleep` in `~/.hammerspoon/init.lua`:
+> ```lua
+> sleepWatcher = hs.caffeinate.watcher.new(function(event)
+>   if event == hs.caffeinate.watcher.systemWillSleep then
+>     os.execute(os.getenv("HOME") .. "/.sleep")
+>   end
+> end):start()
+> ```
+
+*(Ensure your TWS earphones are paired with both your MacBook and your Android phone before continuing.)*
 
 ### 2. Clone & Find Your TWS Bluetooth MAC Address
 
@@ -114,10 +163,11 @@ chmod +x install.sh
 ```
 
 This will:
-1. Generate and load `~/Library/LaunchAgents/com.tws.switcher.plist` via `launchd` (starts automatically on login).
-2. Symlink `~/.sleep` to `mac/sleep_hook.sh` (safely backing up any existing `~/.sleep`).
-3. Start `sleepwatcher` via Homebrew services.
-4. Print the exact local IP / `.local` URL to paste into MacroDroid.
+1. Auto-detect `blueutil` and `sleepwatcher` across Homebrew (`/opt/homebrew`, `/usr/local`), MacPorts (`/opt/local`), and manual source installs (`/usr/local`).
+2. Generate and load `~/Library/LaunchAgents/com.tws.switcher.plist` via `launchd` (starts automatically on login).
+3. Symlink `~/.sleep` to `mac/sleep_hook.sh` (safely backing up any existing `~/.sleep`).
+4. Start `sleepwatcher` automatically (via `brew services` if installed with Homebrew, or via a dedicated `~/Library/LaunchAgents/com.tws.sleepwatcher.plist` LaunchAgent for MacPorts / source installs).
+5. Print the exact local IP / `.local` URL to paste into MacroDroid.
 
 ### 5. Set Up Android (MacroDroid)
 

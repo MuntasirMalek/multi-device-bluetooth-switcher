@@ -16,8 +16,8 @@ jobs:
       - name: Check shell script syntax
         run: bash -n install.sh uninstall.sh mac/sleep_hook.sh mac/switch_to_mac.sh
 
-      - name: Validate launchd plist template
-        run: plutil -lint mac/com.tws.switcher.plist.template
+      - name: Validate launchd plist templates
+        run: plutil -lint mac/com.tws.switcher.plist.template mac/com.tws.sleepwatcher.plist.template
 
       - name: Run Python unit & integration tests
         run: python3 -m unittest discover -s tests -v

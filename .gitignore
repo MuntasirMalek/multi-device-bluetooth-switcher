@@ -1,8 +1,9 @@
 # Personal configuration (contains MAC address, webhook URLs, and optional token)
 config.env
 
-# Generated launchd plist
+# Generated launchd plists
 mac/com.tws.switcher.plist
+mac/com.tws.sleepwatcher.plist
 
 # Logs and temporary files
 *.log
