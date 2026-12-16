@@ -52,6 +52,9 @@ DEFAULT_AUTH_TOKEN = ""
 DEFAULT_AUTO_SWITCH_ON_MAC_AUDIO = True
 DEFAULT_AUTO_SWITCH_DEBOUNCE = 2.0
 DEFAULT_AUTO_SWITCH_COOLDOWN = 15.0
+DEFAULT_CONNECT_RETRIES = 3
+DEFAULT_CONNECT_ATTEMPT_TIMEOUT = 6.0
+DEFAULT_CONNECT_RETRY_DELAY = 1.5
 
 MAC_PATTERN = re.compile(r"^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$")
 
@@ -216,6 +219,9 @@ class SwitcherConfig:
     auto_switch_on_mac_audio: bool = DEFAULT_AUTO_SWITCH_ON_MAC_AUDIO
     auto_switch_debounce_seconds: float = DEFAULT_AUTO_SWITCH_DEBOUNCE
     auto_switch_cooldown_seconds: float = DEFAULT_AUTO_SWITCH_COOLDOWN
+    connect_retries: int = DEFAULT_CONNECT_RETRIES
+    connect_attempt_timeout_seconds: float = DEFAULT_CONNECT_ATTEMPT_TIMEOUT
+    connect_retry_delay_seconds: float = DEFAULT_CONNECT_RETRY_DELAY
 
     @classmethod
     def load(cls, config_path: Optional[Path] = None) -> "SwitcherConfig":
@@ -265,6 +271,21 @@ class SwitcherConfig:
                     str(DEFAULT_AUTO_SWITCH_COOLDOWN),
                 )
             ),
+            connect_retries=max(
+                1, int(get("CONNECT_RETRIES", str(DEFAULT_CONNECT_RETRIES)))
+            ),
+            connect_attempt_timeout_seconds=float(
+                get(
+                    "CONNECT_ATTEMPT_TIMEOUT_SECONDS",
+                    str(DEFAULT_CONNECT_ATTEMPT_TIMEOUT),
+                )
+            ),
+            connect_retry_delay_seconds=float(
+                get(
+                    "CONNECT_RETRY_DELAY_SECONDS",
+                    str(DEFAULT_CONNECT_RETRY_DELAY),
+                )
+            ),
         )
 
 
@@ -296,7 +317,9 @@ class BluetoothController:
             )
         return blueutil, self.config.tws_mac
 
-    def _run_blueutil(self, *args: str) -> subprocess.CompletedProcess:
+    def _run_blueutil(
+        self, *args: str, timeout: float = 15.0
+    ) -> subprocess.CompletedProcess:
         blueutil, _ = self._require_ready()
         cmd = [blueutil, *args]
         logger.debug("Running command: %s", " ".join(cmd))
@@ -304,7 +327,7 @@ class BluetoothController:
             cmd,
             capture_output=True,
             text=True,
-            timeout=15,
+            timeout=timeout,
             check=False,
         )
 
@@ -406,22 +429,74 @@ class BluetoothController:
                 logger.info("Waiting %.2fs for Android to release TWS...", delay)
                 time.sleep(delay)
 
-            logger.info("Connecting TWS (%s) to MacBook...", mac)
-            result = self._run_blueutil("--connect", mac)
-            if result.returncode != 0:
-                raise RuntimeError(
-                    f"blueutil --connect failed (exit {result.returncode}): "
-                    f"{result.stderr.strip() or result.stdout.strip()}"
+            max_attempts = max(1, self.config.connect_retries)
+            attempt_timeout = max(1.0, self.config.connect_attempt_timeout_seconds)
+            retry_delay = max(0.0, self.config.connect_retry_delay_seconds)
+            last_error = ""
+            attempts_used = 0
+
+            for attempt in range(1, max_attempts + 1):
+                attempts_used = attempt
+                logger.info(
+                    "Connecting TWS (%s) to MacBook (attempt %d/%d)...",
+                    mac,
+                    attempt,
+                    max_attempts,
                 )
-            connected_now = self.is_connected()
-            return {
-                "ok": True,
-                "action": "connect",
-                "mac": mac,
-                "webhook": webhook_result,
-                "delay_seconds": delay,
-                "connected": connected_now,
-            }
+                try:
+                    result = self._run_blueutil(
+                        "--connect", mac, timeout=attempt_timeout
+                    )
+                    if result.returncode == 0 and self.is_connected():
+                        return {
+                            "ok": True,
+                            "action": "connect",
+                            "mac": mac,
+                            "webhook": webhook_result,
+                            "delay_seconds": delay,
+                            "attempts": attempts_used,
+                            "connected": True,
+                        }
+                    last_error = (
+                        f"exit {result.returncode}: "
+                        f"{result.stderr.strip() or result.stdout.strip() or 'not connected'}"
+                    )
+                except subprocess.TimeoutExpired:
+                    last_error = f"timed out after {attempt_timeout:.1f}s"
+                    # Occasionally macOS finishes connecting right as blueutil times out
+                    try:
+                        if self.is_connected():
+                            logger.info(
+                                "TWS (%s) connected right as attempt %d timed out.",
+                                mac,
+                                attempt,
+                            )
+                            return {
+                                "ok": True,
+                                "action": "connect",
+                                "mac": mac,
+                                "webhook": webhook_result,
+                                "delay_seconds": delay,
+                                "attempts": attempts_used,
+                                "connected": True,
+                            }
+                    except Exception:  # noqa: BLE001
+                        pass
+
+                logger.warning(
+                    "Connect attempt %d/%d failed (%s).",
+                    attempt,
+                    max_attempts,
+                    last_error,
+                )
+                if attempt < max_attempts and retry_delay > 0:
+                    logger.info("Retrying connect in %.1fs...", retry_delay)
+                    time.sleep(retry_delay)
+
+            raise RuntimeError(
+                f"blueutil --connect failed after {attempts_used} attempts "
+                f"(last error: {last_error})"
+            )
 
     def status(self) -> Dict[str, Any]:
         blueutil = find_blueutil(self.config.blueutil_path)

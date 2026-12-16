@@ -54,6 +54,18 @@ elif len(args) >= 2 and args[0] == "--disconnect":
     state_file.write_text(json.dumps(state))
     sys.exit(0)
 elif len(args) >= 2 and args[0] == "--connect":
+    fail_left = int(state.get("connect_fail_count", 0))
+    hang_left = int(state.get("connect_hang_count", 0))
+    if hang_left > 0:
+        state["connect_hang_count"] = hang_left - 1
+        state_file.write_text(json.dumps(state))
+        time.sleep(5.0)
+        sys.exit(1)
+    if fail_left > 0:
+        state["connect_fail_count"] = fail_left - 1
+        state_file.write_text(json.dumps(state))
+        sys.stderr.write("Failed to connect (device busy)\\n")
+        sys.exit(1)
     state["connected"] = True
     state_file.write_text(json.dumps(state))
     sys.exit(0)
@@ -409,6 +421,38 @@ class SwitcherTestCase(unittest.TestCase):
         now[0] += 1.5
         self.assertFalse(watcher.step())
         self.assertEqual(len(self.webhook.hits), 0)
+
+    def test_connect_retries_after_timeout_and_busy_failure(self) -> None:
+        # Attempt 1 hangs (times out), attempt 2 returns busy error, attempt 3 connects
+        self.state_file.write_text(
+            json.dumps(
+                {
+                    "connected": False,
+                    "power": True,
+                    "connect_hang_count": 1,
+                    "connect_fail_count": 1,
+                }
+            )
+        )
+        cfg = switcher_server.SwitcherConfig(
+            tws_mac="aa-bb-cc-dd-ee-ff",
+            host="127.0.0.1",
+            port=0,
+            macrodroid_disconnect_webhook=self.webhook.url("/tws_disconnect"),
+            switch_delay_seconds=0.01,
+            webhook_timeout_seconds=2.0,
+            auth_token="",
+            blueutil_path=str(self.mock_blueutil),
+            connect_retries=3,
+            connect_attempt_timeout_seconds=1.0,
+            connect_retry_delay_seconds=0.05,
+        )
+        controller = switcher_server.BluetoothController(cfg)
+        result = controller.connect()
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["connected"])
+        self.assertEqual(result["attempts"], 3)
+        self.assertEqual(len(self.webhook.hits), 1)
 
 
 if __name__ == "__main__":

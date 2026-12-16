@@ -78,7 +78,7 @@ find_blueutil() {
 }
 
 # Primary path: call the local background HTTP server (uses locking & logging)
-CURL_ARGS=(-sSL --max-time 25 -w "\n%{http_code}")
+CURL_ARGS=(-sSL --max-time 30 -w "\n%{http_code}")
 if [ -n "$AUTH_TOKEN" ]; then
   CURL_ARGS+=(-H "X-Auth-Token: ${AUTH_TOKEN}")
 fi
