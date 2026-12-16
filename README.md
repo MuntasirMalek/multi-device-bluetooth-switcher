@@ -10,10 +10,11 @@ Many everyday Bluetooth TWS earphones do not support hardware Multipoint. Consta
 
 This project solves that using a **lightweight hybrid setup**—no custom Android app and **zero external Python libraries**:
 
-- **Audio / Call on Android → Auto-switch to Phone:** Play audio/video or receive a call on your Android phone, and MacroDroid tells your MacBook to release the earbuds before connecting to your phone.
+- **Audio / Video on MacBook → Auto-switch to MacBook:** Start playing sustained audio (>2s) on your MacBook and the built-in zero-dependency macOS CoreAudio watcher automatically releases the earbuds from Android and connects them to your MacBook (ignores brief notification dings and includes an anti-ping-pong cooldown).
+- **Audio / Call on Android → Auto-switch to Phone:** Play sustained audio/video or receive a call on your Android phone, and MacroDroid tells your MacBook to release the earbuds before connecting to your phone.
 - **Quick Settings Tile (2–3 rooms away):** Tap a single tile in your Android notification shade to pull the earbuds from your MacBook to your phone immediately.
 - **MacBook Lid Close / Sleep → Auto-switch to Phone:** Close your MacBook lid and `sleepwatcher` automatically disconnects the earbuds and signals Android to pick them up.
-- **One-Click / Shortcut Back to MacBook:** Trigger a macOS Shortcut, Raycast script, or terminal command to disconnect the earbuds from Android and reconnect them to your MacBook.
+- **One-Click / Shortcut Back to MacBook:** Trigger a macOS Shortcut, Spotlight app, Raycast script, or terminal command anytime to switch immediately on demand.
 
 ---
 

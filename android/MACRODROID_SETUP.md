@@ -6,6 +6,7 @@ This guide configures **3 lightweight macros** in [MacroDroid](https://play.goog
 > - Pair your TWS earphones with your Android phone at least once.
 > - Know your MacBook's local IP (`<MAC_LOCAL_IP>`, e.g. `192.168.1.50`) or `.local` hostname (`<MAC_HOSTNAME>.local`).
 > - Grant MacroDroid **Nearby Devices / Bluetooth** permission and set its battery usage to **Unrestricted**.
+> - **Android 14/15 Note (Recommended — Shizuku):** Newer Android versions restrict apps from connecting/disconnecting Bluetooth audio devices directly. When MacroDroid prompts *"Connecting audio devices"*, **Shizuku** (free on Play Store, runs via Wireless Debugging with no root) is the most reliable option—especially on **Realme UI / ColorOS / OnePlus** where the standalone Connectivity Helper app may crash. On Realme/ColorOS, also enable **Developer Options → Disable permission monitoring** before starting Shizuku, then authorize MacroDroid inside Shizuku.
 
 ---
 
@@ -23,7 +24,11 @@ Automatically disconnects the TWS from your MacBook and connects it to your Andr
    - **Incoming Call *(Optional)*:**
      `Call/SMS` → `Call Incoming` → **Any Number** (or **Select Contacts**).
 3. **Actions** (in exact order):
-   1. **Tell MacBook to Disconnect TWS:**
+   1. *(Optional — Prevent 1–2s Short Sounds from Stealing Audio from Mac)*:
+      If you use the **`Music / Sound Playing`** trigger, leave **`All audio streams` UNCHECKED** so SMS/WhatsApp notification dings never fire it. To also ignore brief 1–2 second in-app sounds (e.g., muted/brief social-feed previews), either split Quick Tile and Audio into two macros or place a 2-second debounce at the top of the Audio macro:
+      - `Wait Before Next Action` → **`2` seconds**
+      - `Conditions/Loops` → **`If`** (`Device State → Music/Sound Playing → Not Playing`) → `MacroDroid Specific → Cancel Macro Actions (This Macro)` → `End If`
+   2. **Tell MacBook to Disconnect TWS:**
       - `Web Interactions` (or `Connectivity`) → `HTTP Request`
       - **Method:** `GET`
       - **URL:** `http://<MAC_LOCAL_IP>:8765/disconnect`

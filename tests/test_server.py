@@ -39,7 +39,14 @@ args = sys.argv[1:]
 with log_file.open("a", encoding="utf-8") as fh:
     fh.write(json.dumps({"ts": time.time(), "args": args}) + "\\n")
 
-if len(args) >= 2 and args[0] == "--is-connected":
+if len(args) >= 1 and args[0] == "--power":
+    if len(args) >= 2:
+        state["power"] = args[1] == "1"
+        state_file.write_text(json.dumps(state))
+        sys.exit(0)
+    print("1" if state.get("power", True) else "0")
+    sys.exit(0)
+elif len(args) >= 2 and args[0] == "--is-connected":
     print("1" if state.get("connected") else "0")
     sys.exit(0)
 elif len(args) >= 2 and args[0] == "--disconnect":
@@ -302,6 +309,106 @@ class SwitcherTestCase(unittest.TestCase):
         self.assertEqual(len(self.webhook.hits), 1)
         self.assertEqual(self.webhook.hits[0]["path"], "/tws_disconnect")
         self.assertTrue(json.loads(self.state_file.read_text())["connected"])
+
+    def test_mac_audio_watcher_debounce_and_cooldown(self) -> None:
+        self.state_file.write_text(json.dumps({"connected": False, "power": True}))
+        cfg = switcher_server.SwitcherConfig(
+            tws_mac="aa-bb-cc-dd-ee-ff",
+            host="127.0.0.1",
+            port=0,
+            macrodroid_disconnect_webhook=self.webhook.url("/tws_disconnect"),
+            switch_delay_seconds=0.01,
+            webhook_timeout_seconds=2.0,
+            auth_token="",
+            blueutil_path=str(self.mock_blueutil),
+            auto_switch_on_mac_audio=True,
+            auto_switch_debounce_seconds=2.0,
+            auto_switch_cooldown_seconds=15.0,
+        )
+        controller = switcher_server.BluetoothController(cfg)
+
+        now = [100.0]
+        playing = [False]
+        watcher = switcher_server.MacAudioWatcher(
+            controller,
+            is_audio_playing_fn=lambda: playing[0],
+            rearm_silence_seconds=1.5,
+            time_fn=lambda: now[0],
+        )
+
+        # 1. Short 1.0s notification sound must NOT trigger switch
+        playing[0] = True
+        self.assertFalse(watcher.step())
+        now[0] += 1.0
+        self.assertFalse(watcher.step())
+        playing[0] = False
+        now[0] += 0.5
+        self.assertFalse(watcher.step())
+        self.assertEqual(len(self.webhook.hits), 0)
+        self.assertFalse(json.loads(self.state_file.read_text())["connected"])
+
+        # 2. Sustained >= 2.0s audio triggers ONCE and connects to MacBook
+        playing[0] = True
+        now[0] += 1.0
+        self.assertFalse(watcher.step())
+        now[0] += 2.1
+        self.assertTrue(watcher.step())
+        self.assertEqual(len(self.webhook.hits), 1)
+        self.assertTrue(json.loads(self.state_file.read_text())["connected"])
+
+        # 3. Continuing to play does NOT re-trigger
+        now[0] += 5.0
+        self.assertFalse(watcher.step())
+        self.assertEqual(len(self.webhook.hits), 1)
+
+        # 4. Phone calls /disconnect while Mac is playing -> Mac must NOT steal back during cooldown
+        controller.disconnect()
+        self.assertFalse(json.loads(self.state_file.read_text())["connected"])
+        now[0] += 3.0
+        self.assertFalse(watcher.step())
+        # Even after silence inside 15s cooldown, must NOT trigger until cooldown expires
+        playing[0] = False
+        self.assertFalse(watcher.step())  # silence begins
+        now[0] += 2.0
+        self.assertFalse(watcher.step())  # silence >= 1.5s -> watcher re-arms
+        playing[0] = True
+        self.assertFalse(watcher.step())  # playback starts
+        now[0] += 3.0
+        self.assertFalse(watcher.step())  # still inside 15s cooldown (8s < 15s)
+        self.assertEqual(len(self.webhook.hits), 1)
+
+        # 5. Once cooldown expires and sustained audio plays again, it switches
+        now[0] += 12.0
+        self.assertTrue(watcher.step())
+        self.assertEqual(len(self.webhook.hits), 2)
+        self.assertTrue(json.loads(self.state_file.read_text())["connected"])
+
+    def test_mac_audio_watcher_skips_when_bluetooth_off(self) -> None:
+        self.state_file.write_text(json.dumps({"connected": False, "power": False}))
+        cfg = switcher_server.SwitcherConfig(
+            tws_mac="aa-bb-cc-dd-ee-ff",
+            host="127.0.0.1",
+            port=0,
+            macrodroid_disconnect_webhook=self.webhook.url("/tws_disconnect"),
+            switch_delay_seconds=0.01,
+            webhook_timeout_seconds=2.0,
+            auth_token="",
+            blueutil_path=str(self.mock_blueutil),
+            auto_switch_on_mac_audio=True,
+            auto_switch_debounce_seconds=1.0,
+            auto_switch_cooldown_seconds=5.0,
+        )
+        controller = switcher_server.BluetoothController(cfg)
+        now = [10.0]
+        watcher = switcher_server.MacAudioWatcher(
+            controller,
+            is_audio_playing_fn=lambda: True,
+            time_fn=lambda: now[0],
+        )
+        self.assertFalse(watcher.step())
+        now[0] += 1.5
+        self.assertFalse(watcher.step())
+        self.assertEqual(len(self.webhook.hits), 0)
 
 
 if __name__ == "__main__":

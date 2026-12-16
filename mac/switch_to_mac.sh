@@ -78,15 +78,23 @@ find_blueutil() {
 }
 
 # Primary path: call the local background HTTP server (uses locking & logging)
-CURL_ARGS=(-fsSL --max-time 15)
+CURL_ARGS=(-sSL --max-time 25 -w "\n%{http_code}")
 if [ -n "$AUTH_TOKEN" ]; then
   CURL_ARGS+=(-H "X-Auth-Token: ${AUTH_TOKEN}")
 fi
 
-if RESPONSE="$(curl "${CURL_ARGS[@]}" "http://127.0.0.1:${SERVER_PORT}/connect" 2>/dev/null)"; then
-  echo "$RESPONSE"
-  notify "TWS Switcher" "Switched earphones to MacBook"
-  exit 0
+if RAW_OUT="$(curl "${CURL_ARGS[@]}" "http://127.0.0.1:${SERVER_PORT}/connect" 2>/dev/null)"; then
+  HTTP_CODE="$(printf '%s\n' "$RAW_OUT" | tail -n 1)"
+  BODY="$(printf '%s\n' "$RAW_OUT" | sed '$d')"
+  echo "$BODY"
+  if [ "$HTTP_CODE" = "200" ]; then
+    notify "TWS Switcher" "Switched earphones to MacBook"
+    exit 0
+  else
+    echo "ERROR: Local server returned HTTP ${HTTP_CODE}." >&2
+    notify "TWS Switcher" "Failed to connect earphones to MacBook"
+    exit 1
+  fi
 fi
 
 # Fallback path: run directly if the background HTTP server isn't running

@@ -1,21 +1,23 @@
 #!/usr/bin/env python3
 """
-Multi-Device Bluetooth Switcher — MacBook HTTP Server
+Multi-Device Bluetooth Switcher — MacBook HTTP Server & Audio Watcher
 
-A lightweight, zero-dependency Python 3 HTTP server that bridges your MacBook
-(via `blueutil`) and your Android phone (via MacroDroid Webhooks) to emulate
-Bluetooth Multipoint on standard TWS earphones.
+A lightweight, zero-dependency Python 3 background service that bridges your
+MacBook (via `blueutil` + macOS CoreAudio) and your Android phone (via
+MacroDroid Webhooks) to emulate seamless two-way Bluetooth Multipoint on
+standard TWS earphones.
 
 Endpoints:
-  GET /disconnect  -> Disconnects TWS from MacBook
+  GET /disconnect  -> Disconnects TWS from MacBook (and pauses Mac auto-switch)
   GET /connect     -> Tells Android (via Webhook) to disconnect TWS, waits,
                       then connects TWS to MacBook
-  GET /status      -> Returns server health and current TWS connection state
+  GET /status      -> Returns server health, TWS connection state, and audio watcher status
   GET /health      -> Alias for /status
 """
 
 from __future__ import annotations
 
+import ctypes
 import hmac
 import json
 import logging
@@ -23,6 +25,7 @@ import os
 import re
 import shutil
 import signal
+import struct
 import subprocess
 import sys
 import threading
@@ -34,7 +37,7 @@ from dataclasses import dataclass
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 
 # ------------------------------------------------------------------------------
 # Fallback defaults (overridden by config.env and/or environment variables)
@@ -43,9 +46,12 @@ DEFAULT_TWS_MAC = "<TWS_MAC_ADDRESS>"
 DEFAULT_HOST = "0.0.0.0"
 DEFAULT_PORT = 8765
 DEFAULT_DISCONNECT_WEBHOOK = "<MACRODROID_DISCONNECT_WEBHOOK_URL>"
-DEFAULT_SWITCH_DELAY = 1.0
+DEFAULT_SWITCH_DELAY = 2.0
 DEFAULT_WEBHOOK_TIMEOUT = 5.0
 DEFAULT_AUTH_TOKEN = ""
+DEFAULT_AUTO_SWITCH_ON_MAC_AUDIO = True
+DEFAULT_AUTO_SWITCH_DEBOUNCE = 2.0
+DEFAULT_AUTO_SWITCH_COOLDOWN = 15.0
 
 MAC_PATTERN = re.compile(r"^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$")
 
@@ -55,6 +61,15 @@ logging.basicConfig(
     datefmt="%Y-%m-%d %H:%M:%S",
 )
 logger = logging.getLogger("tws-switcher")
+
+
+def parse_bool(value: str, default: bool = False) -> bool:
+    norm = value.strip().lower()
+    if norm in ("1", "true", "yes", "on"):
+        return True
+    if norm in ("0", "false", "no", "off"):
+        return False
+    return default
 
 
 def parse_env_file(path: Path) -> Dict[str, str]:
@@ -126,6 +141,68 @@ def is_placeholder(value: str) -> bool:
     return not stripped or (stripped.startswith("<") and stripped.endswith(">"))
 
 
+class CoreAudioMonitor:
+    """Zero-dependency macOS CoreAudio probe to check if audio output is actively playing."""
+
+    def __init__(self) -> None:
+        self._ca: Optional[ctypes.CDLL] = None
+        if sys.platform == "darwin":
+            try:
+                self._ca = ctypes.CDLL(
+                    "/System/Library/Frameworks/CoreAudio.framework/CoreAudio"
+                )
+            except OSError as exc:
+                logger.warning("Could not load CoreAudio.framework: %s", exc)
+
+        class _AudioObjectPropertyAddress(ctypes.Structure):
+            _fields_ = [
+                ("mSelector", ctypes.c_uint32),
+                ("mScope", ctypes.c_uint32),
+                ("mElement", ctypes.c_uint32),
+            ]
+
+        self._Address = _AudioObjectPropertyAddress
+        self._sel_default_out = struct.unpack(">I", b"dOut")[0]
+        self._sel_running_somewhere = struct.unpack(">I", b"gone")[0]
+        self._scope_global = struct.unpack(">I", b"glob")[0]
+
+    @property
+    def available(self) -> bool:
+        return self._ca is not None
+
+    def is_audio_playing(self) -> bool:
+        """Return True if the macOS default output device is actively running audio."""
+        if self._ca is None:
+            return False
+
+        addr_dev = self._Address(self._sel_default_out, self._scope_global, 0)
+        dev_id = ctypes.c_uint32(0)
+        size = ctypes.c_uint32(ctypes.sizeof(dev_id))
+        err = self._ca.AudioObjectGetPropertyData(
+            ctypes.c_uint32(1),  # kAudioObjectSystemObject
+            ctypes.byref(addr_dev),
+            ctypes.c_uint32(0),
+            None,
+            ctypes.byref(size),
+            ctypes.byref(dev_id),
+        )
+        if err != 0 or dev_id.value == 0:
+            return False
+
+        addr_run = self._Address(self._sel_running_somewhere, self._scope_global, 0)
+        running = ctypes.c_uint32(0)
+        size_run = ctypes.c_uint32(ctypes.sizeof(running))
+        err2 = self._ca.AudioObjectGetPropertyData(
+            dev_id,
+            ctypes.byref(addr_run),
+            ctypes.c_uint32(0),
+            None,
+            ctypes.byref(size_run),
+            ctypes.byref(running),
+        )
+        return err2 == 0 and running.value != 0
+
+
 @dataclass
 class SwitcherConfig:
     tws_mac: str
@@ -136,6 +213,9 @@ class SwitcherConfig:
     webhook_timeout_seconds: float
     auth_token: str
     blueutil_path: str
+    auto_switch_on_mac_audio: bool = DEFAULT_AUTO_SWITCH_ON_MAC_AUDIO
+    auto_switch_debounce_seconds: float = DEFAULT_AUTO_SWITCH_DEBOUNCE
+    auto_switch_cooldown_seconds: float = DEFAULT_AUTO_SWITCH_COOLDOWN
 
     @classmethod
     def load(cls, config_path: Optional[Path] = None) -> "SwitcherConfig":
@@ -166,6 +246,25 @@ class SwitcherConfig:
             ),
             auth_token=get("AUTH_TOKEN", DEFAULT_AUTH_TOKEN).strip(),
             blueutil_path=get("BLUEUTIL_PATH", "").strip(),
+            auto_switch_on_mac_audio=parse_bool(
+                get(
+                    "AUTO_SWITCH_ON_MAC_AUDIO",
+                    "true" if DEFAULT_AUTO_SWITCH_ON_MAC_AUDIO else "false",
+                ),
+                default=DEFAULT_AUTO_SWITCH_ON_MAC_AUDIO,
+            ),
+            auto_switch_debounce_seconds=float(
+                get(
+                    "AUTO_SWITCH_MAC_AUDIO_DEBOUNCE_SECONDS",
+                    str(DEFAULT_AUTO_SWITCH_DEBOUNCE),
+                )
+            ),
+            auto_switch_cooldown_seconds=float(
+                get(
+                    "AUTO_SWITCH_COOLDOWN_SECONDS",
+                    str(DEFAULT_AUTO_SWITCH_COOLDOWN),
+                )
+            ),
         )
 
 
@@ -175,6 +274,10 @@ class BluetoothController:
     def __init__(self, config: SwitcherConfig) -> None:
         self.config = config
         self._lock = threading.Lock()
+        self._on_disconnect_callbacks: list[Callable[[], None]] = []
+
+    def register_disconnect_listener(self, callback: Callable[[], None]) -> None:
+        self._on_disconnect_callbacks.append(callback)
 
     def _require_ready(self) -> Tuple[str, str]:
         if is_placeholder(self.config.tws_mac) or not MAC_PATTERN.match(
@@ -188,8 +291,8 @@ class BluetoothController:
         blueutil = find_blueutil(self.config.blueutil_path)
         if not blueutil:
             raise RuntimeError(
-                "`blueutil` binary not found. Install it via `brew install blueutil` "
-                "or set BLUEUTIL_PATH in config.env."
+                "`blueutil` binary not found. Install it via `brew install blueutil`, "
+                "`sudo port install blueutil`, or build from source into ~/.local/bin."
             )
         return blueutil, self.config.tws_mac
 
@@ -204,6 +307,13 @@ class BluetoothController:
             timeout=15,
             check=False,
         )
+
+    def is_power_on(self) -> bool:
+        result = self._run_blueutil("--power")
+        if result.returncode != 0:
+            # Older/mocked blueutil without --power: assume power is on
+            return True
+        return result.stdout.strip() == "1"
 
     def is_connected(self) -> bool:
         _, mac = self._require_ready()
@@ -226,7 +336,7 @@ class BluetoothController:
         req = urllib.request.Request(
             url,
             method="GET",
-            headers={"User-Agent": "multi-device-bluetooth-switcher/1.0"},
+            headers={"User-Agent": "multi-device-bluetooth-switcher/1.1"},
         )
         try:
             with urllib.request.urlopen(
@@ -243,6 +353,11 @@ class BluetoothController:
 
     def disconnect(self) -> Dict[str, Any]:
         with self._lock:
+            for cb in self._on_disconnect_callbacks:
+                try:
+                    cb()
+                except Exception:  # noqa: BLE001
+                    pass
             _, mac = self._require_ready()
             was_connected = self.is_connected()
             logger.info("Disconnecting TWS (%s) from MacBook...", mac)
@@ -261,9 +376,26 @@ class BluetoothController:
                 "connected": connected_now,
             }
 
-    def connect(self) -> Dict[str, Any]:
+    def connect(self, auto_power_on: bool = True) -> Dict[str, Any]:
         with self._lock:
             _, mac = self._require_ready()
+
+            if not self.is_power_on():
+                if not auto_power_on:
+                    logger.info(
+                        "MacBook Bluetooth is OFF; skipping auto-connect."
+                    )
+                    return {
+                        "ok": False,
+                        "action": "connect",
+                        "mac": mac,
+                        "reason": "bluetooth_power_off",
+                        "connected": False,
+                    }
+                logger.info("MacBook Bluetooth is OFF; turning Bluetooth ON...")
+                self._run_blueutil("--power", "1")
+                time.sleep(0.5)
+
             logger.info(
                 "Switching TWS (%s) to MacBook: notifying Android first...", mac
             )
@@ -309,8 +441,137 @@ class BluetoothController:
             "mac_configured": mac_valid,
             "blueutil_found": blueutil is not None,
             "connected": connected,
+            "auto_switch_on_mac_audio": self.config.auto_switch_on_mac_audio,
             "error": error,
         }
+
+
+class MacAudioWatcher:
+    """
+    Watches macOS audio output and automatically switches TWS to MacBook when
+    sustained audio playback begins (ignoring brief notification dings and
+    respecting a cooldown after /disconnect to avoid ping-pong).
+    """
+
+    def __init__(
+        self,
+        controller: BluetoothController,
+        is_audio_playing_fn: Optional[Callable[[], bool]] = None,
+        poll_interval: float = 0.4,
+        rearm_silence_seconds: float = 1.5,
+        time_fn: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.controller = controller
+        self._monitor = CoreAudioMonitor() if is_audio_playing_fn is None else None
+        self._is_audio_playing = (
+            is_audio_playing_fn
+            if is_audio_playing_fn is not None
+            else self._monitor.is_audio_playing
+        )
+        self.poll_interval = poll_interval
+        self.rearm_silence_seconds = rearm_silence_seconds
+        self._time = time_fn
+
+        self._state_lock = threading.Lock()
+        self._armed = True
+        self._playing_since: Optional[float] = None
+        self._silent_since: Optional[float] = self._time()
+        self._last_disconnect_ts: float = -1e9
+        self._stop_event = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+
+        self.controller.register_disconnect_listener(self.notify_disconnect)
+
+    def notify_disconnect(self) -> None:
+        """Disarm current playback session & start cooldown after /disconnect."""
+        with self._state_lock:
+            self._last_disconnect_ts = self._time()
+            self._armed = False
+            self._playing_since = None
+            self._silent_since = None
+
+    def step(self) -> bool:
+        """
+        Evaluate one polling tick. Returns True if an auto-switch was attempted.
+        Exposed cleanly for deterministic unit testing.
+        """
+        now = self._time()
+        playing = self._is_audio_playing()
+        debounce = max(0.0, self.controller.config.auto_switch_debounce_seconds)
+        cooldown = max(0.0, self.controller.config.auto_switch_cooldown_seconds)
+
+        should_trigger = False
+        with self._state_lock:
+            if playing:
+                self._silent_since = None
+                if self._playing_since is None:
+                    self._playing_since = now
+
+                in_cooldown = (now - self._last_disconnect_ts) < cooldown
+                sustained = (now - self._playing_since) >= debounce
+                if self._armed and sustained and not in_cooldown:
+                    # Disarm immediately so we only trigger once per playback session
+                    self._armed = False
+                    should_trigger = True
+            else:
+                self._playing_since = None
+                if self._silent_since is None:
+                    self._silent_since = now
+                if not self._armed and (now - self._silent_since) >= self.rearm_silence_seconds:
+                    self._armed = True
+
+        if not should_trigger:
+            return False
+
+        try:
+            if not self.controller.is_power_on():
+                logger.info("Mac audio started, but Bluetooth is OFF; skipping auto-switch.")
+                return False
+            if self.controller.is_connected():
+                return False
+
+            logger.info(
+                "Sustained Mac audio detected (>= %.1fs); auto-switching TWS to MacBook...",
+                debounce,
+            )
+            self.controller.connect(auto_power_on=False)
+            return True
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Auto-switch on Mac audio failed: %s", exc)
+            return True
+
+    def _run_loop(self) -> None:
+        logger.info(
+            "Mac audio auto-switch watcher enabled (debounce=%.1fs, cooldown=%.1fs)",
+            self.controller.config.auto_switch_debounce_seconds,
+            self.controller.config.auto_switch_cooldown_seconds,
+        )
+        while not self._stop_event.is_set():
+            try:
+                self.step()
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Audio watcher tick error: %s", exc)
+            self._stop_event.wait(self.poll_interval)
+
+    def start(self) -> None:
+        if not self.controller.config.auto_switch_on_mac_audio:
+            logger.info("Mac audio auto-switch watcher is disabled in config.")
+            return
+        if self._monitor is not None and not self._monitor.available:
+            logger.warning("CoreAudio unavailable; Mac audio auto-switch disabled.")
+            return
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop_event.clear()
+        self._thread = threading.Thread(
+            target=self._run_loop, name="mac-audio-watcher", daemon=True
+        )
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop_event.set()
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
 
 
 class SwitcherHTTPServer(ThreadingHTTPServer):
@@ -334,11 +595,14 @@ class SwitcherRequestHandler(BaseHTTPRequestHandler):
 
     def _send_json(self, status: HTTPStatus, payload: Dict[str, Any]) -> None:
         body = json.dumps(payload, indent=2).encode("utf-8")
-        self.send_response(int(status))
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(int(status))
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            logger.debug("Client closed connection before receiving response.")
 
     def _is_authorized(self, parsed_url: urllib.parse.ParseResult) -> bool:
         expected = self.server.controller.config.auth_token
@@ -408,9 +672,11 @@ def create_server(config: Optional[SwitcherConfig] = None) -> SwitcherHTTPServer
 def main() -> int:
     config = SwitcherConfig.load()
     server = create_server(config)
+    audio_watcher = MacAudioWatcher(server.controller)
 
     def shutdown_handler(signum: int, _frame: Any) -> None:
         logger.info("Received signal %s; shutting down server...", signum)
+        audio_watcher.stop()
         threading.Thread(target=server.shutdown, daemon=True).start()
 
     signal.signal(signal.SIGINT, shutdown_handler)
@@ -427,9 +693,11 @@ def main() -> int:
             "TWS_MAC_ADDRESS is still a placeholder! Update config.env before switching."
         )
 
+    audio_watcher.start()
     try:
         server.serve_forever()
     finally:
+        audio_watcher.stop()
         server.server_close()
         logger.info("Server stopped.")
     return 0
