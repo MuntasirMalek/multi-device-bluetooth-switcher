@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check shell script syntax
+        run: bash -n install.sh uninstall.sh mac/sleep_hook.sh mac/switch_to_mac.sh
+
+      - name: Validate launchd plist template
+        run: plutil -lint mac/com.tws.switcher.plist.template
+
+      - name: Run Python unit & integration tests
+        run: python3 -m unittest discover -s tests -v
