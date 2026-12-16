@@ -68,9 +68,11 @@ multi-device-bluetooth-switcher/
 │   ├── com.tws.switcher.plist.template      # launchd LaunchAgent template (HTTP server)
 │   └── com.tws.sleepwatcher.plist.template  # launchd LaunchAgent template (non-Homebrew sleepwatcher)
 ├── android/
-│   └── MACRODROID_SETUP.md             # Step-by-step Android MacroDroid setup
+│   └── MACRODROID_SETUP.md                  # Visual step-by-step Android MacroDroid + Shizuku guide
+├── docs/
+│   └── images/                              # Redacted step-by-step Android setup screenshots
 └── tests/
-    └── test_server.py                  # Automated unit & integration tests
+    └── test_server.py                       # Automated unit & integration tests
 ```
 
 ---
@@ -167,19 +169,26 @@ This will:
 4. Start `sleepwatcher` automatically (via `brew services` if installed with Homebrew, or via a dedicated `~/Library/LaunchAgents/com.tws.sleepwatcher.plist` LaunchAgent for MacPorts / source installs).
 5. Print the exact local IP / `.local` URL to paste into MacroDroid.
 
-### 5. Set Up Android (MacroDroid)
+### 5. Set Up Android (MacroDroid + Shizuku)
 
-Follow the step-by-step MacroDroid instructions in [`android/MACRODROID_SETUP.md`](android/MACRODROID_SETUP.md).
+Follow the complete visual walkthrough (with screenshots for every step, including Android 14/15 Shizuku setup and 2-second notification debounce) in **[`android/MACRODROID_SETUP.md`](android/MACRODROID_SETUP.md)**.
 
-### 6. Bind One-Click Switch Back to MacBook
+<p align="center">
+  <img src="docs/images/10-macro-switch-to-phone.jpg" width="220" alt="Switch to Phone macro" />
+  <img src="docs/images/11-macro-sleep-autoconnect.jpg" width="220" alt="Mac Sleep Auto-Connect macro" />
+  <img src="docs/images/12-macro-switch-to-mac.jpg" width="220" alt="Switch to Mac macro" />
+</p>
 
-Create a **macOS Shortcut** (Shortcuts app → **Run Shell Script**):
+### 6. Automatic & One-Click Switching Back to MacBook
 
-```bash
-/path/to/multi-device-bluetooth-switcher/mac/switch_to_mac.sh
-```
-
-Pin it to the **Menu Bar** or assign a global **Keyboard Shortcut** (e.g., `⌃⌥⌘B`), or invoke it via Spotlight / Raycast!
+- **Automatic (Enabled by Default):** Simply start playing any video, music, or meeting on your MacBook for more than **2 seconds**—the built-in macOS CoreAudio watcher automatically releases the earbuds from Android and connects them to your MacBook (ignoring brief notification dings and respecting a 15-second post-disconnect cooldown).
+- **On-Demand Spotlight App (Optional):** Create a native macOS app launcher so you can also switch anytime via Spotlight (`⌘ + Space` → `Switch TWS to Mac`) or the Dock:
+  ```bash
+  mkdir -p ~/Applications
+  osacompile -o ~/Applications/"Switch TWS to Mac.app" \
+    -e "do shell script \"$(pwd)/mac/switch_to_mac.sh\""
+  ```
+- **Global Keyboard Shortcut (Optional):** In the macOS **Shortcuts** app, create a shortcut with **Run Shell Script** pointing to `/path/to/multi-device-bluetooth-switcher/mac/switch_to_mac.sh`, then assign a hotkey (e.g., `⌃⌥⌘B`) or pin it to the Menu Bar.
 
 ---
 

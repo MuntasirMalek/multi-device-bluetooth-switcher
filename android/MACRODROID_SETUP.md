@@ -1,98 +1,191 @@
-# Android Setup Guide (MacroDroid)
+# Android Setup Guide (MacroDroid + Shizuku) — Visual Walkthrough
 
-This guide configures **3 lightweight macros** in [MacroDroid](https://play.google.com/store/apps/details?id=com.arlosoft.macrodroid) so your Android phone and MacBook hand off your TWS earphones seamlessly.
+Follow this step-by-step visual guide to configure **any Android phone** to seamlessly auto-switch your TWS earphones with your MacBook.
 
 > **Before starting:**
-> - Pair your TWS earphones with your Android phone at least once.
-> - Know your MacBook's local IP (`<MAC_LOCAL_IP>`, e.g. `192.168.1.50`) or `.local` hostname (`<MAC_HOSTNAME>.local`).
-> - Grant MacroDroid **Nearby Devices / Bluetooth** permission and set its battery usage to **Unrestricted**.
-> - **Android 14/15 Note (Recommended — Shizuku):** Newer Android versions restrict apps from connecting/disconnecting Bluetooth audio devices directly. When MacroDroid prompts *"Connecting audio devices"*, **Shizuku** (free on Play Store, runs via Wireless Debugging with no root) is the most reliable option—especially on **Realme UI / ColorOS / OnePlus** where the standalone Connectivity Helper app may crash. On Realme/ColorOS, also enable **Developer Options → Disable permission monitoring** before starting Shizuku, then authorize MacroDroid inside Shizuku.
+> 1. Pair your TWS earphones with **both** your MacBook and your Android phone.
+> 2. Complete the [MacBook Quick Start](../README.md#quick-start-macos--apple-silicon--intel) so your Mac's local server is running.
+> 3. Confirm your Android phone and MacBook are on the **same Wi-Fi network**.
 
 ---
 
-## Macro 1: Switch to Phone
+## Step 1: Verify Your Phone Can Reach Your MacBook
 
-Automatically disconnects the TWS from your MacBook and connects it to your Android phone when media starts playing, a call comes in, or you tap a Quick Settings Tile.
+Open any browser on your Android phone (Chrome, Brave, etc.) and visit:
 
-1. Tap **Add Macro** and name it **`Switch to Phone`**.
-2. **Triggers** (add all that you want):
-   - **Quick Settings Tile (Recommended for switching from another room):**
-     `MacroDroid Specific` → `Quick Settings Tile` → pick **Tile 1** → set Type to **Button** (or Toggle) and Label to **`TWS → Phone`**.
-     *(After saving, pull down your Android Quick Settings shade, tap the pencil/Edit icon, and drag MacroDroid Tile 1 into your active tiles.)*
-   - **Media / Audio Playing:**
-     `Device Events` → `Music / Sound Playing` → **`Music playing - started`**.
-   - **Incoming Call *(Optional)*:**
-     `Call/SMS` → `Call Incoming` → **Any Number** (or **Select Contacts**).
-3. **Actions** (in exact order):
-   1. *(Optional — Prevent 1–2s Short Sounds from Stealing Audio from Mac)*:
-      If you use the **`Music / Sound Playing`** trigger, leave **`All audio streams` UNCHECKED** so SMS/WhatsApp notification dings never fire it. To also ignore brief 1–2 second in-app sounds (e.g., muted/brief social-feed previews), either split Quick Tile and Audio into two macros or place a 2-second debounce at the top of the Audio macro:
-      - `Wait Before Next Action` → **`2` seconds**
-      - `Conditions/Loops` → **`If`** (`Device State → Music/Sound Playing → Not Playing`) → `MacroDroid Specific → Cancel Macro Actions (This Macro)` → `End If`
-   2. **Tell MacBook to Disconnect TWS:**
-      - `Web Interactions` (or `Connectivity`) → `HTTP Request`
-      - **Method:** `GET`
-      - **URL:** `http://<MAC_LOCAL_IP>:8765/disconnect`
-        *(If you set `AUTH_TOKEN` in `config.env`, append `?token=<AUTH_TOKEN>`.)*
-      - **Timeout:** `3` seconds (so if your MacBook is off or you are away from home, the macro continues quickly)
-      - **Block next actions until complete:** **Checked** *(recommended so Mac finishes disconnecting first)*
-   2. **Wait for Earbuds to Release Radio:**
-      - `MacroDroid Specific` → `Wait Before Next Action` → **`1` to `2` seconds** (start with `1` second; increase to `2` if your TWS disconnects slowly).
-   3. **Connect TWS to Phone:**
-      - `Connectivity` → `Bluetooth Configure` → **`Connect Audio Device`** → select your `<YOUR_TWS_NAME>`.
-4. **Constraints (Important!):**
-   - `Connectivity` → `Bluetooth State` → **`Device Not Connected`** → select `<YOUR_TWS_NAME>`.
-   - *(Why? Prevents the macro from firing and hitting your Mac every time you play a new track while the earphones are already connected to your phone.)*
-5. Tap the **Save** icon.
+```text
+http://<MAC_LOCAL_IP>:8765/status
+```
+
+*(Replace `<MAC_LOCAL_IP>` with the IP printed by `./install.sh`, e.g., `192.168.0.114`.)*
+
+If you see JSON containing `"ok": true`, your phone and MacBook can talk cleanly over Wi-Fi!
+
+<p align="center">
+  <img src="../docs/images/01-verify-mac-status.png" width="260" alt="Verifying Mac status JSON from Android phone browser" />
+</p>
 
 ---
 
-## Macro 2: Mac Sleep Auto-Connect
+## Step 2: Set Up Shizuku (Required on Android 14 / 15)
 
-Automatically connects your TWS earphones to your Android phone when your MacBook lid closes or goes to sleep.
+Modern Android (14/15+) blocks regular apps from directly connecting or disconnecting Bluetooth audio devices. While MacroDroid offers a standalone *Connectivity Helper* app, it frequently crashes or silently fails on Android 14/15 (especially on **Realme UI, ColorOS, Oppo, and OnePlus**).
+
+**Shizuku** solves this cleanly with **no root** and works silently in the background even when your screen is off.
+
+1. Install **[MacroDroid](https://play.google.com/store/apps/details?id=com.arlosoft.macrodroid)** and **[Shizuku](https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api)** from the Google Play Store.
+2. Enable **Developer Options** on your phone:
+   - Go to **Settings → About device → Version** and tap **Build number / Version number** **7 times**.
+3. Open **Settings → Additional settings (or System) → Developer options**:
+   - **Realme / Oppo / OnePlus / ColorOS users (Important!):** Scroll down and turn **ON** **`Disable permission monitoring`**.
+4. Open **Shizuku**:
+   - Under **Start via Wireless debugging**, tap **`Pairing`** (allow Notifications when prompted so you can enter the pairing code).
+   - Tap **`Developer options`** → enable **`Wireless debugging`** → tap **`Wireless debugging`** → tap **`Pair device with pairing code`**.
+   - Pull down your notification shade, tap Shizuku's notification, enter the 6-digit pairing code, and submit.
+   - Return to Shizuku and tap **`Start`** until it says **`Shizuku is running`**.
+5. Tap **`Authorized 0 applications`** inside Shizuku and toggle **`MacroDroid`** **ON**.
+
+<p align="center">
+  <img src="../docs/images/06-bluetooth-shizuku-prompt.jpg" width="240" alt="MacroDroid Bluetooth prompt showing Shizuku option" />
+  <img src="../docs/images/07-shizuku-pairing.jpg" width="240" alt="Shizuku Wireless Debugging Pairing screen" />
+  <img src="../docs/images/08-shizuku-running.jpg" width="240" alt="Shizuku running and Authorize applications screen" />
+</p>
+
+> **Tip:** If you ever reboot your phone, open Shizuku and tap **Start** once (takes ~5 seconds via Wireless Debugging).
+
+---
+
+## Step 3: Create the MacroDroid Macros
+
+> **Navigation Tip:** Whenever you tap **`+`** in **Triggers**, **Actions**, or **Constraints**, tap the **`🔍` Search icon** at the top right and type the name directly instead of browsing menus. When prompted for *"Connecting audio devices"*, always choose **`Use Shizuku`**.
+
+---
+
+### Macro 1: `Switch to Phone` (Instant Quick Settings Tile + Optional Calls)
+
+Pulls your TWS earphones from your MacBook to your phone with a single tap from your Android Quick Settings shade (perfect when walking 2–3 rooms away).
+
+1. Tap **Add Macro** and set the name to **`Switch to Phone`**.
+2. **Red `Triggers` (`+`):**
+   - Search **`Quick Settings Tile`** → select **`MacroDroid tile 1`** → **`Toggle On/Button Press`** → **`OK`**.
+   - Tap **`Configure quick settings tiles`** (or open **Quick Settings Tiles** from MacroDroid settings):
+     - Turn **`MacroDroid tile 1`** **ON**
+     - Set **Title** to `TWS Phone`
+     - Select **`Button`**
+     - Check **`Collapse on press`**
+   - *(Optional — auto-switch on phone calls)* Tap **`+`** → **`Call/SMS`** → **`Call Incoming`** → **`Any Number`** → **`OK`**.
+   - *(After saving, pull down your Android notification shade, tap the Edit/pencil icon, and drag **`TWS Phone`** into your active tiles.)*
+3. **Blue `Actions` (`+`) — in this exact order:**
+   1. Search **`HTTP Request`**:
+      - **Request method:** `GET`
+      - **Enter url:** `http://<MAC_LOCAL_IP>:8765/disconnect`
+        *(If you enabled `AUTH_TOKEN` in `config.env`, append `?token=<AUTH_TOKEN>`.)*
+      - Check **`Block next actions until complete`**
+      - **Timeout (s):** `3`
+      - **Max total duration (s):** `4`
+      - Tap **`✓`** to save.
+   2. Search **`Wait Before Next Action`** → **`Seconds: 1`** → **`OK`**.
+   3. Search **`Bluetooth Configure`** → **`Connect Audio Device`** → select your TWS earphones → choose **`Use Shizuku`** → **`OK`**.
+4. **Green `Constraints` (`+`):**
+   - Search **`Bluetooth State`** → **`Device Not Connected`** → **`Specific Device`** → select your TWS earphones → **`OK`**.
+   - *(Why? Prevents firing HTTP requests when the earbuds are already connected to your phone.)*
+5. Tap the bottom-right **`≡+`** button to **Save**.
+
+<p align="center">
+  <img src="../docs/images/02-quick-settings-tile.jpg" width="220" alt="Quick Settings Tile setup" />
+  <img src="../docs/images/04-http-request-action.jpg" width="220" alt="HTTP Request GET disconnect setup" />
+  <img src="../docs/images/05-wait-delay-action.jpg" width="220" alt="Wait 1 second delay setup" />
+  <img src="../docs/images/10-macro-switch-to-phone.jpg" width="220" alt="Completed Switch to Phone macro" />
+</p>
+
+---
+
+### Macro 1B: `Switch to Phone Audio` (Auto-Switch on Media Play — Ignores 1–2s Sounds!)
+
+Separating media auto-switch from the Quick Settings Tile gives you **both**:
+- Instant 0-delay switching when tapping the **`TWS Phone`** tile, **and**
+- A **2-second confirmation check** on media playback so brief 1–2 second sounds (notifications, social feed auto-play previews, UI sounds) never accidentally steal your earbuds from your MacBook.
+
+1. Open **`Switch to Phone`** → tap the top-right **`⋮`** menu → **`Clone macro`** → name it **`Switch to Phone Audio`**.
+2. **Red `Triggers`:**
+   - Delete `Quick Tile On/Press`.
+   - Tap **`+`** → search **`Music/Sound Playing`**:
+     - Select **`Started`**
+     - Leave **`All audio streams` UNCHECKED** *(crucial so SMS/WhatsApp notification dings never trigger it!)*
+     - Select **`Any app`** → **`OK`**.
+3. **Blue `Actions`:** Add these two debounce actions and use the **`↑↓` reorder button** to place them **at the very top** (above `HTTP Request`):
+   1. **`Wait Before Next Action`** → **`2` seconds**
+   2. **`Conditions/Loops → If`** (`Device State → Music/Sound Playing → Not Playing`):
+      - Inside the `If` block, add **`MacroDroid Specific → Cancel Macro Actions`** → **`[This Macro]`**
+   3. *(Followed by your cloned `HTTP Request`, `Wait 1 second`, and `Connect Audio Device` actions.)*
+4. Keep the green constraint **`Device Not Connected (<YOUR_TWS>)`** and **Save**.
+
+<p align="center">
+  <img src="../docs/images/03-music-playing-trigger.jpg" width="260" alt="Music/Sound Playing trigger with All audio streams unchecked" />
+</p>
+
+---
+
+### Macro 2: `Mac Sleep Auto-Connect` (Auto-Connect When MacBook Lid Closes)
 
 1. Tap **Add Macro** and name it **`Mac Sleep Auto-Connect`**.
-2. **Trigger:**
-   - `Connectivity` → `Webhook (URL)`
-   - Set identifier to: `mac_sleep_connect`
-   - **Copy the generated URL**, e.g.:
-     `https://trigger.macrodroid.com/<YOUR_DEVICE_ID>/mac_sleep_connect`
-   - Paste this URL into `MACRODROID_SLEEP_WEBHOOK_URL` in your MacBook's `config.env`.
-3. **Actions:**
-   1. *(Optional)* `Connectivity` → `Bluetooth Configure` → **`Enable Bluetooth`**
-   2. `MacroDroid Specific` → `Wait Before Next Action` → **`1` second**
-   3. `Connectivity` → `Bluetooth Configure` → **`Connect Audio Device`** → select `<YOUR_TWS_NAME>`.
-4. **Constraints:**
-   - `Connectivity` → `Bluetooth State` → **`Device Not Connected`** → select `<YOUR_TWS_NAME>`.
-5. Tap the **Save** icon.
+2. **Red `Triggers` (`+`):**
+   - Search **`Webhook`** → **`Webhook (URL)`**
+   - Set **Identifier** to: `mac_sleep_connect`
+   - Tap the **Copy** icon to save your unique URL (`https://trigger.macrodroid.com/<YOUR-DEVICE-ID>/mac_sleep_connect`), then tap **`OK`**.
+   - Paste this URL into **`MACRODROID_SLEEP_WEBHOOK_URL`** in your MacBook's `config.env`.
+3. **Blue `Actions` (`+`):**
+   1. **`Wait Before Next Action`** → **`1` second** → **`OK`**.
+   2. **`Bluetooth Configure`** → **`Connect Audio Device`** → select your TWS earphones → **`Use Shizuku`** → **`OK`**.
+4. **Green `Constraints` (`+`):**
+   - **`Bluetooth State`** → **`Device Not Connected`** → **`Specific Device`** → select your TWS earphones → **`OK`**.
+5. Tap **`≡+`** to **Save**.
+
+<p align="center">
+  <img src="../docs/images/09-webhook-url-setup.jpg" width="250" alt="MacroDroid Webhook URL setup" />
+  <img src="../docs/images/11-macro-sleep-autoconnect.jpg" width="250" alt="Completed Mac Sleep Auto-Connect macro" />
+</p>
 
 ---
 
-## Macro 3: Switch to Mac
-
-Disconnects your TWS earphones from your Android phone whenever you trigger the switch shortcut on your MacBook.
+### Macro 3: `Switch to Mac` (Disconnects Phone When Mac Requests Earbuds)
 
 1. Tap **Add Macro** and name it **`Switch to Mac`**.
-2. **Trigger:**
-   - `Connectivity` → `Webhook (URL)`
-   - Set identifier to: `tws_disconnect`
-   - **Copy the generated URL**, e.g.:
-     `https://trigger.macrodroid.com/<YOUR_DEVICE_ID>/tws_disconnect`
-   - Paste this URL into `MACRODROID_DISCONNECT_WEBHOOK_URL` in your MacBook's `config.env`.
-3. **Actions:**
-   1. `Connectivity` → `Bluetooth Configure` → **`Disconnect Audio Device`** → select `<YOUR_TWS_NAME>`.
-4. **Constraints:**
-   - `Connectivity` → `Bluetooth State` → **`Device Connected`** → select `<YOUR_TWS_NAME>`.
-5. Tap the **Save** icon.
+2. **Red `Triggers` (`+`):**
+   - Search **`Webhook`** → **`Webhook (URL)`**
+   - Set **Identifier** to: `tws_disconnect`
+   - Copy the URL (`https://trigger.macrodroid.com/<YOUR-DEVICE-ID>/tws_disconnect`) and tap **`OK`**.
+   - Paste this URL into **`MACRODROID_DISCONNECT_WEBHOOK_URL`** in your MacBook's `config.env`.
+3. **Blue `Actions` (`+`):**
+   - **`Bluetooth Configure`** → **`Disconnect Audio Device`** → select your TWS earphones → **`Use Shizuku`** → **`OK`**.
+4. **Green `Constraints` (`+`):**
+   - **`Bluetooth State`** → **`Device Connected`** → **`Specific Device`** → select your TWS earphones → **`OK`**.
+5. Tap **`≡+`** to **Save**.
+
+<p align="center">
+  <img src="../docs/images/12-macro-switch-to-mac.jpg" width="260" alt="Completed Switch to Mac macro" />
+</p>
 
 ---
 
-## Android Reliability Checklist
+## Step 4: Finish MacBook Link & Android Background Settings
 
-- **Disable Battery Optimization:**
-  `Settings → Apps → MacroDroid → Battery → Unrestricted` (on Xiaomi/MIUI, Samsung, OnePlus, Oppo also enable **Auto-start** / **Allow background activity** and lock MacroDroid in Recent Apps).
-- **Bluetooth / Nearby Devices Permission:**
-  `Settings → Apps → MacroDroid → Permissions → Nearby devices → Allow`.
-- **Keep MacroDroid Running:**
-  In MacroDroid settings, keep the persistent notification enabled so Android does not kill incoming webhook delivery.
-- **Note on YouTube / Short-Form Video Apps:**
-  On some Android phones, `Music / Sound Playing` triggers reliably for Spotify / Apple Music / podcasts, while certain video apps may not always broadcast a standard music state. In those cases, tapping your **Quick Settings Tile (`TWS → Phone`)** works instantaneously every time, or you can add an `Application Launched` trigger for specific video apps if desired.
+1. On your **MacBook**, paste the two Webhook URLs from Macro 2 and Macro 3 into `config.env`, then reload the MacBook service:
+   ```bash
+   launchctl kickstart -k gui/$(id -u)/com.tws.switcher
+   ```
+   *(Or simply re-run `./install.sh`.)*
+2. On your **Android phone**, prevent battery killers from stopping incoming webhooks:
+   - **Settings → Apps → MacroDroid → Battery:** set to **Unrestricted** / **Allow background activity** (and **Allow auto-launch** on Realme/Xiaomi/Oppo).
+   - **Settings → Apps → MacroDroid → Permissions → Nearby devices:** **Allow**.
+   - Repeat **Unrestricted / Allow background activity** for **Shizuku**.
+   - Lock **MacroDroid** in Recent Apps if your phone aggressively clears background apps.
+
+---
+
+## Step 5: End-to-End Test Checklist
+
+1. **Test Shizuku Action Locally:** With TWS connected to your phone, open **`Switch to Mac`** → tap `Disconnect Audio Device` → **`Test action`**. Your earbuds should disconnect immediately.
+2. **Phone → MacBook (Auto-Switch on Mac Audio):** With TWS connected to your phone, play a YouTube video on your MacBook for >2 seconds. MacBook automatically notifies Android to disconnect and connects TWS to your MacBook!
+3. **MacBook → Phone (Quick Tile & Audio):** With TWS connected to your MacBook, tap **`TWS Phone`** in Quick Settings (instant) or play a video on your phone for >2 seconds (auto-switches).
+4. **MacBook Sleep → Phone:** With TWS connected to your MacBook, close the MacBook lid. Within ~3 seconds, your earbuds automatically connect to your Android phone!
