@@ -2,8 +2,6 @@
 
 > **Software-based Bluetooth Multipoint** to seamlessly auto-switch standard (non-multipoint) TWS earphones between **macOS (MacBook)** and **Android**.
 
-🌐 **Language Guides:** English (this page + [MacroDroid Setup](android/MACRODROID_SETUP.md)) | **[বাংলা সম্পূর্ণ গাইড (Bengali Step-by-Step Guide)](docs/GUIDE_BN.md)**
-
 ---
 
 ## Why This Project?
@@ -69,8 +67,6 @@ multi-device-bluetooth-switcher/
 │   └── com.tws.switcher.plist.template # macOS launchd LaunchAgent template
 ├── android/
 │   └── MACRODROID_SETUP.md             # Step-by-step Android MacroDroid setup
-├── docs/
-│   └── GUIDE_BN.md                     # Complete step-by-step Bengali guide (বাংলা গাইড)
 └── tests/
     └── test_server.py                  # Automated unit & integration tests
 ```
@@ -125,9 +121,7 @@ This will:
 
 ### 5. Set Up Android (MacroDroid)
 
-Follow the step-by-step MacroDroid instructions in:
-- **English:** [`android/MACRODROID_SETUP.md`](android/MACRODROID_SETUP.md)
-- **বাংলা (Bengali):** [`docs/GUIDE_BN.md`](docs/GUIDE_BN.md)
+Follow the step-by-step MacroDroid instructions in [`android/MACRODROID_SETUP.md`](android/MACRODROID_SETUP.md).
 
 ### 6. Bind One-Click Switch Back to MacBook
 
